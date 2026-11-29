@@ -41,13 +41,14 @@ class Boca:
         # Una voz por idioma; cuál habla lo decide cfg["lang"] (el selector
         # del HUD) en cada síntesis, así el cambio aplica sin reiniciar.
         self.voices = {"es": tcfg.get("voice", "es-AR-TomasNeural"),
-                       "en": tcfg.get("voice_en", "en-US-GuyNeural")}
+                       "en": tcfg.get("voice_en", "en-US-GuyNeural"),
+                       "zh": tcfg.get("voice_zh", "zh-CN-YunxiNeural")}
         self.abortar = False
         pygame.mixer.init()
 
     def _voz(self) -> str:
-        lang = "en" if self.cfg.get("lang") == "en" else "es"
-        return self.voices[lang]
+        lang = self.cfg.get("lang")
+        return self.voices.get(lang, self.voices["es"])
 
     def stop(self):
         """Corta la voz YA (el 'cortala' del usuario)."""

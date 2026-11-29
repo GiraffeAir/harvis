@@ -56,6 +56,18 @@ ptt:
   press_enter: true
 
 stt:
+  # Motor de transcripción: whisper (local, default) | baidu | tencent.
+  # Los motores nube son OPT-IN: la promesa de HARVIS es que la voz no
+  # sale de la PC. Ventaja en PC sin GPU: la nube responde antes que
+  # whisper en CPU (y el streaming de Baidu aún más, en futuro).
+  # Credenciales NUNCA acá — variables de entorno:
+  #   baidu:   BAIDU_API_KEY / BAIDU_SECRET_KEY
+  #   tencent: TENCENT_SECRET_ID / TENCENT_SECRET_KEY
+  engine: whisper
+  # Si la nube falla (red, cuota, idioma sin modelo) cae al whisper local.
+  # false = ante un fallo se descarta la frase.
+  cloud_fallback: true
+  cloud_region: ap-guangzhou        # solo Tencent
   model: large-v3
   # Sin setear, transcribe en el idioma de la app (selector del HUD).
   # Para pisarlo: un idioma fijo (es, en, pt…) o "auto" (detección por
@@ -114,6 +126,7 @@ tts:
   # Cualquier voz de edge-tts: `edge-tts --list-voices`.
   voice: es-AR-TomasNeural
   voice_en: en-US-GuyNeural
+  voice_zh: zh-CN-YunxiNeural
 
 llm:
   # Cerebro activo (clave dentro de providers). Por voz: "harvis, cambiá

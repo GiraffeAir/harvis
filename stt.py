@@ -1,6 +1,13 @@
-"""faster-whisper en CUDA. Las DLL de cuBLAS/cuDNN vienen de los wheels de
-pip (nvidia-*-cu12); hay que meterlas en el PATH ANTES de importar
-faster_whisper o ctranslate2 tira "cublas64_12.dll not found"."""
+"""STT con motor intercambiable: whisper local (faster-whisper/CUDA) o
+ASR en la nube (Baidu / Tencent, ver stt_cloud.py).
+
+stt.engine (config): "whisper" (default, local) | "baidu" | "tencent".
+Con motor nube el modelo local se carga SOLO si hace falta de respaldo
+(cloud_fallback). Audio por RUTA (voz de Telegram) siempre va al local.
+
+Las DLL de cuBLAS/cuDNN vienen de los wheels de pip (nvidia-*-cu12); hay
+que meterlas en el PATH ANTES de importar faster_whisper o ctranslate2
+tira "cublas64_12.dll not found"."""
 import glob
 import logging
 import os
@@ -16,7 +23,8 @@ import re
 import time
 
 import numpy as np
-from faster_whisper import WhisperModel
+
+import stt_cloud
 
 log = logging.getLogger("kloom.stt")
 
@@ -27,7 +35,12 @@ class Stt:
     def __init__(self, cfg: dict):
         scfg = cfg.get("stt") or {}
         self.cfg = cfg
-        # Sin stt.language explícito, Whisper transcribe en el idioma de la
+        # Motor: whisper (local, default) | baidu | tencent. La nube es
+        # opt-in — la promesa de HARVIS es que la voz no sale de la PC.
+        self.engine = str(scfg.get("engine") or "whisper").strip().lower()
+        self.cloud_fallback = bool(scfg.get("cloud_fallback", True))
+        self.cloud_region = str(scfg.get("cloud_region") or "ap-guangzhou")
+        # Sin stt.language explícito, se transcribe en el idioma de la
         # app (cfg["lang"], el selector del HUD) — se resuelve POR LLAMADA
         # así el cambio de idioma aplica sin reiniciar. Un stt.language
         # fijo (es, en, pt…) lo pisa; "auto" deja detectar a Whisper.
@@ -63,36 +76,94 @@ class Stt:
         self.correcciones = [
             (re.compile(c["pattern"]), c["replace"])
             for c in scfg.get("text_corrections", [])]
-        model = scfg.get("model", "large-v3")
-        if scfg.get("device", "cuda") == "cuda":
+        self._whisper = None
+        self._cloud = None
+        self._scfg = scfg
+        if self.engine in ("baidu", "tencent"):
             try:
-                self.model = WhisperModel(model, device="cuda",
-                                          compute_type="int8_float16")
+                self._cloud = stt_cloud.engine_from_env(self.engine,
+                                                        self.cloud_region)
+                log.info("stt engine: %s (cloud) — whisper queda de respaldo",
+                         self.engine)
+            except Exception as e:
+                log.warning("cloud ASR no disponible (%s) — whisper", e)
+                self.engine = "whisper"
+        if self._cloud is None:
+            self.engine = "whisper"
+            self._load_whisper()
+
+    def _load_whisper(self) -> None:
+        """Carga perezosa de faster-whisper: solo cuando se necesita (el
+        motor nube no paga el import ni la RAM del modelo grande)."""
+        if self._whisper is not None:
+            return
+        from faster_whisper import WhisperModel
+        model = self._scfg.get("model", "large-v3")
+        if self._scfg.get("device", "cuda") == "cuda":
+            try:
+                self._whisper = WhisperModel(model, device="cuda",
+                                             compute_type="int8_float16")
                 log.info("whisper %s en CUDA", model)
             except Exception as e:
                 log.warning("CUDA falló (%s) — cayendo a medium/CPU", e)
-                self.model = WhisperModel("medium", device="cpu",
-                                          compute_type="int8")
+                self._whisper = WhisperModel("medium", device="cpu",
+                                             compute_type="int8")
         else:
-            self.model = WhisperModel(model, device="cpu", compute_type="int8")
+            self._whisper = WhisperModel(model, device="cpu",
+                                         compute_type="int8")
 
     def _idioma(self) -> str | None:
         if self.language == "auto":
             return None
         if self.language:
             return self.language
-        return "en" if self.cfg.get("lang") == "en" else "es"
+        lang = self.cfg.get("lang")
+        if lang in ("en", "zh"):
+            return lang
+        return "es"
 
     def warm_up(self) -> None:
+        if self._cloud is not None and self._whisper is None:
+            return   # nada que calentar: el primer call trae el token
         # El primer transcribe tras cargar compila kernels (puede tardar
         # ~1 min la primerísima vez); hacerlo acá y no cuando el usuario habla.
-        segs, _ = self.model.transcribe(np.zeros(SAMPLE_RATE, np.float32),
-                                        language=self._idioma(), beam_size=1)
+        self._load_whisper()
+        segs, _ = self._whisper.transcribe(np.zeros(SAMPLE_RATE, np.float32),
+                                           language=self._idioma(), beam_size=1)
         list(segs)
+
+    def _post(self, texto: str) -> str:
+        """Filtros comunes a todos los motores: alucinaciones, muletillas
+        y text_corrections."""
+        texto = texto.strip()
+        pelado = texto.lower().strip(".!¡¿? ")
+        if pelado in self.alucinaciones or pelado in self.muletillas:
+            return ""
+        for rx, reemplazo in self.correcciones:
+            texto = rx.sub(reemplazo, texto)
+        return texto
+
+    def _transcribe_cloud(self, audio: np.ndarray) -> str | None:
+        """Nube (<=60 s). None = que el caller caiga al local."""
+        dur = audio.size / float(SAMPLE_RATE)
+        if dur > stt_cloud.MAX_SECONDS:
+            log.debug("frase %.0fs > %ds del cloud — local",
+                      dur, stt_cloud.MAX_SECONDS)
+            return None
+        try:
+            texto = self._cloud.recognize(stt_cloud.wav_bytes(audio),
+                                          self._idioma())
+        except stt_cloud.LangNotSupported as e:
+            log.debug("%s — whisper", e)
+            return None
+        except Exception as e:
+            log.warning("cloud ASR falló (%s)", str(e)[:120])
+            return None
+        return self._post(texto)
 
     def transcribe(self, audio) -> str:
         """audio: np.ndarray 16 kHz o RUTA a un archivo (voz de Telegram —
-        faster-whisper decodifica ogg/opus solo, vía PyAV)."""
+        faster-whisper decodifica ogg/opus solo, vía PyAV; la nube no)."""
         if isinstance(audio, np.ndarray):
             if audio.size == 0:
                 return ""
@@ -102,12 +173,22 @@ class Stt:
             peak = float(np.abs(audio).max())
             if 0.002 < peak < 0.35:
                 audio = audio * min(0.5 / peak, 15.0)
+            if self._cloud is not None:
+                texto = self._transcribe_cloud(audio)
+                if texto is not None:
+                    return texto
+                if not self.cloud_fallback:
+                    return ""
+        return self._transcribe_whisper(audio)
+
+    def _transcribe_whisper(self, audio) -> str:
+        self._load_whisper()
         # Un fallo de Whisper (CUDA OOM cuando la GPU está exigida) NO puede
         # matar a HARVIS: reintento corto y si no, se descarta la frase.
         def _correr():
-            s, _ = self.model.transcribe(audio, language=self._idioma(),
-                                         beam_size=1, vad_filter=True,
-                                         hotwords=self.hotwords)
+            s, _ = self._whisper.transcribe(audio, language=self._idioma(),
+                                            beam_size=1, vad_filter=True,
+                                            hotwords=self.hotwords)
             return list(s)   # materializa: los errores saltan ACÁ, no después
         try:
             segs = _correr()
@@ -141,11 +222,7 @@ class Stt:
                 log.debug("descartado (ns=%.2f lp=%.2f): %r",
                           s.no_speech_prob, s.avg_logprob, s.text.strip())
         texto = " ".join(s.text.strip() for s in kept).strip()
-        pelado = texto.lower().strip(".!¡¿? ")
-        if pelado in self.alucinaciones or pelado in self.muletillas:
-            return ""
-        for rx, reemplazo in self.correcciones:
-            texto = rx.sub(reemplazo, texto)
+        texto = self._post(texto)
         # Transcripts de 1-2 palabras: un soplido alcanza para que Whisper
         # invente "y"/"Bien" — solo pasan con confianza ALTA. Excepción: el
         # wake word solo ("¡Harvis!") es el falso negativo que MÁS duele;

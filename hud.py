@@ -64,14 +64,18 @@ def _hud_lang(cfg: dict) -> str:
     """Idioma de la app (interfaz + oído + voz): lo guardado en config, o
     el del Windows del usuario la primera vez."""
     lang = (cfg or {}).get("lang")
-    if lang in ("es", "en"):
+    if lang in ("es", "en", "zh"):
         return lang
     import locale
     try:
         loc = str(locale.getlocale()[0] or "").lower()
     except Exception:
         loc = ""
-    return "es" if loc.startswith(("es", "spanish")) else "en"
+    if loc.startswith(("es", "spanish")):
+        return "es"
+    if loc.startswith(("zh", "chinese")):
+        return "zh"
+    return "en"
 
 
 def _con_utm(url: str, slug: str) -> str:
@@ -530,7 +534,7 @@ body.error #estado-line::before { background: #ff5c5c; }
 
 <script>
 let NOMBRE = 'Harvis';
-let LANG = '__LANG__';   // 'es' | 'en'; lo inyecta hud.py al arrancar
+let LANG = '__LANG__';   // 'es' | 'en' | 'zh'; lo inyecta hud.py al arrancar
 // Todos los textos de la UI en un solo lugar. El selector de AJUSTES
 // cambia el idioma de TODA la app (interfaz + en qué idioma escucha y
 // responde el asistente) y se persiste como "lang".
@@ -679,6 +683,73 @@ en: {
     'personal use only. From $50/month there is a commercial license for ' +
     'your own machine; $250 and $1,000 cover a team.',
   btnSponsor: 'See the tiers on GitHub Sponsors',
+},
+zh: {
+  estados: {
+    idle: () => `等着叫「${NOMBRE}…」`,
+    armed: () => '在听 — 请继续说',
+    thinking: () => '思考中…', speaking: () => '说话中',
+    chat: () => '聊天模式 — 说「好了」结束',
+    muted: () => '麦克风已关 — 点麦克风图标开启',
+    error: () => '哎，出错了',
+  },
+  grupos: {
+    charla: '聊天模式（全部交给大脑，免唤醒词）',
+    redactor: '听写模式（把说的都记下来）',
+    coach: '教练模式（对抗式本体教练）',
+    privacidad: '隐私模式（关闭麦克风）',
+    salir: '退出模式（聊天/听写）',
+    reiniciar: '新对话（清除当前会话）',
+  },
+  dias: ['一', '二', '三', '四', '五', '六', '日'],
+  placeholder: n => `给 ${n} 发消息…`,
+  btnAjustes: '设置',
+  tipAjustes: '语言、名字、语音指令、晨报和技能',
+  cerebro: '大脑',
+  tipCerebro: '负责思考回答的 AI 模型。随时切换：' +
+    '对话从中断处继续。',
+  tipMic: '麦克风开/关',
+  tipNueva: '新对话（清除当前会话）',
+  tipStop: '闭嘴（F9）：停掉语音并中止本轮',
+  tipEnviar: '发送', tipOrb: '打开面板', tipMiniOrb: '收起',
+  tipOrbMute: '隐私：关闭/开启麦克风',
+  idioma: '语言 / Language',
+  tipIdioma: '切换整个应用的界面，以及它听和说的语言。',
+  secNombre: '名字',
+  descNombre: '叫这个名字，后面说的就是命令。改成任何语言都行：' +
+    '整个应用随之改名。变体是识别器常写错的词' +
+    '（哈威斯、哈韦斯……），它们也能唤醒。',
+  lblNombre: '怎么称呼它',
+  lblAliases: '接受的变体（逗号分隔）',
+  secComandos: '语音指令',
+  hintComandos: '触发各模式的话术',
+  descComandos: '触发每个模式的话术。出厂的都在这里：' +
+    '用你自己的说法加进去，逗号分隔。',
+  secBriefing: '晨报',
+  descBriefing: '早上的语音简报：天气、待办和 Teams，不用看屏幕。' +
+    '选时间和日期；「跳过假日」在阿根廷法定假日不播报。',
+  apagado: '关', todosLosDias: '每天',
+  nDias: n => `${n} 天`,
+  lblActivado: '启用', lblHora: '时间', lblDias: '日期',
+  lblFeriados: '跳过假日',
+  secSkills: '已装技能',
+  descSkills: '每个技能就是一个 .py 文件，教它一个新把戏：' +
+    '工具立刻对所有大脑可用，不用重启。',
+  btnInstalar: '＋ 安装技能…', eligiendo: '选择文件中…',
+  btnGuardar: '保存并应用', btnVolver: '← 返回',
+  secTienda: '技能商店', hintTienda: '新把戏',
+  descTienda: '不随 HARVIS 附带的技能，各有各的价格：' +
+    '有的买断，有的按月。买完会收到 .py 文件，' +
+    '在上面「已装技能」里安装。',
+  tiendaVacia: '拉不到商品目录。检查一下网络。',
+  btnComprar: '购买', btnSuscribir: '订阅', porMes: ' / 月',
+  instalada: '✓ 已安装',
+  secApoyar: '支持项目', hintApoyar: '个人使用免费',
+  descApoyar: 'HARVIS 免费，也会一直免费。赞助买到的是投入的时间：' +
+    '新技能、更少毛刺，以及回复带着问题来的人。',
+  descTrabajo: '<b>工作使用？</b>标准许可只覆盖个人使用。' +
+    '50 美元/月起是单机商用许可；250 和 1,000 美元覆盖团队。',
+  btnSponsor: '在 GitHub Sponsors 查看档位',
 },
 };
 const T = () => I18N[LANG] || I18N.es;
@@ -862,8 +933,9 @@ function renderSkills(d) {
   let h = `<div id="sk-lang" title="${t.tipIdioma}">` +
     `<label>${t.idioma}</label>` +
     '<select onchange="cambiarIdioma(this.value)">' +
-    `<option value="es"${LANG === 'en' ? '' : ' selected'}>Español</option>` +
+    `<option value="es"${LANG === 'es' ? ' selected' : ''}>Español</option>` +
     `<option value="en"${LANG === 'en' ? ' selected' : ''}>English</option>` +
+    `<option value="zh"${LANG === 'zh' ? ' selected' : ''}>中文</option>` +
     '</select></div>';
 
   h += sec(t.secNombre, `«${d.wake.word || 'harvis'}»`, t.descNombre,
@@ -1108,46 +1180,58 @@ class Hud:
         import shutil
 
         import webview
-        en = (self.cfg or {}).get("lang") == "en"
+        lang = (self.cfg or {}).get("lang")
+
+        def _t(es, en, zh):
+            return {"en": en, "zh": zh}.get(lang, es)
         try:
             rutas = self.window.create_file_dialog(
                 webview.OPEN_DIALOG,
-                file_types=("Skill de HARVIS (*.py)", "Todos (*.*)"))
+                file_types=(_t("Skill de HARVIS (*.py)",
+                               "HARVIS skill (*.py)",
+                               "HARVIS 技能 (*.py)"),
+                            _t("Todos (*.*)", "All (*.*)", "所有文件 (*.*)")))
             if not rutas:
-                return "Canceled." if en else "Cancelado."
+                return _t("Cancelado.", "Canceled.", "已取消。")
             src = rutas[0]
             spec = importlib.util.spec_from_file_location("candidata", src)
             mod = importlib.util.module_from_spec(spec)
             try:
                 spec.loader.exec_module(mod)
             except Exception as e:
-                return (f"The skill fails to load: {e}" if en
-                        else f"La skill no carga: {e}")
+                return _t(f"La skill no carga: {e}",
+                          f"The skill fails to load: {e}",
+                          f"技能加载失败：{e}")
             if not getattr(mod, "TOOLS", None) and \
                     not getattr(mod, "PROMPT", ""):
-                return ("That file is not a skill (no TOOLS or PROMPT)."
-                        if en else
-                        "Ese archivo no es una skill (sin TOOLS ni PROMPT).")
+                return _t("Ese archivo no es una skill "
+                          "(sin TOOLS ni PROMPT).",
+                          "That file is not a skill "
+                          "(no TOOLS or PROMPT).",
+                          "这不是技能文件（没有 TOOLS 也没有 PROMPT）。")
             destino = os.path.join(self.skills_dir, os.path.basename(src))
             existia = os.path.exists(destino)
             os.makedirs(self.skills_dir, exist_ok=True)
             shutil.copy2(src, destino)
             self.loop.call_soon_threadsafe(self.reload_sink)
-            if en:
-                verbo = "updated" if existia else "installed"
-                return (f"Skill {verbo}: {os.path.basename(src)} — "
-                        "hot-reloading...")
-            verbo = "actualizada" if existia else "instalada"
-            return (f"Skill {verbo}: {os.path.basename(src)} — "
-                    "recargando en vivo...")
+            base = os.path.basename(src)
+            return _t(f"Skill {'actualizada' if existia else 'instalada'}: "
+                      f"{base} — recargando en vivo...",
+                      f"Skill {'updated' if existia else 'installed'}: "
+                      f"{base} — hot-reloading...",
+                      f"技能{'已更新' if existia else '已安装'}：{base} — "
+                      "热重载中…")
         except Exception as e:
             log.exception("instalar_skill")
-            return (f"Install error: {e}" if en
-                    else f"Error instalando: {e}")
+            return _t(f"Error instalando: {e}", f"Install error: {e}",
+                      f"安装出错：{e}")
 
     def switch_brain(self, brain: str):
-        self.loop.call_soon_threadsafe(self.text_sink,
-                                       f"cambiá el cerebro a {brain}")
+        lang = (self.cfg or {}).get("lang")
+        frase = {"en": f"switch the brain to {brain}",
+                 "zh": f"把大脑切换到 {brain}"}.get(
+                     lang, f"cambiá el cerebro a {brain}")
+        self.loop.call_soon_threadsafe(self.text_sink, frase)
 
     def get_timers(self):
         from tools.timers import PENDIENTES

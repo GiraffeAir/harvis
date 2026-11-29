@@ -78,18 +78,25 @@ COMANDOS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "comandos.yaml")
 DEFAULT_COMANDOS = {
     "charla": ["modo charla", "modo conversación", "modo chat", "hablemos",
-               "charlemos", "conversemos"],
+               "charlemos", "conversemos",
+               "聊天模式", "对话模式", "开启聊天", "我们来聊天"],
     "redactor": ["modo redactor", "modo dictado", "modo escritor",
-                 "anotá todo"],
-    "coach": ["modo coach", "modo entrenador", "necesito un coach"],
+                 "anotá todo",
+                 "听写模式", "写作模式", "记录模式", "开始记录", "全记下来"],
+    "coach": ["modo coach", "modo entrenador", "necesito un coach",
+              "教练模式", "开启教练", "我需要教练"],
     "reiniciar": ["conversación nueva", "nueva conversación",
                   "empezá de cero", "empecemos de cero",
-                  "borrá la conversación", "reiniciá la conversación"],
+                  "borrá la conversación", "reiniciá la conversación",
+                  "新对话", "清除对话", "重新开始对话"],
     "privacidad": ["privacidad", "dejá de escuchar", "dejá de escucharme",
-                   "apagá el micrófono", "apagá el mic", "no escuches más"],
+                   "apagá el micrófono", "apagá el mic", "no escuches más",
+                   "隐私", "关麦克风", "别听了", "停止监听", "不要听我说了"],
     "salir": ["listo", "basta", "chau", "cortala", "terminamos", "fin",
               "ya está", "modo normal", "gracias harvis", "gracias jarvis",
-              "salí del modo", "cortá la charla"],
+              "salí del modo", "cortá la charla",
+              "好了", "说完了", "结束啦", "不聊了", "退出模式", "正常模式",
+              "到此为止", "谢谢哈维斯"],
 }
 
 # Modo música: el mic queda vivo pero SOLO pasan órdenes de música — la
@@ -100,19 +107,29 @@ DEFAULT_COMANDOS = {
 # contexto de música); las inequívocas ("pausa", "siguiente") van sueltas.
 MUSICA_DIRECTAS = [
     (re.compile(r"\bpausa\w*\b|\bdeten\w*\b|\bfrena\w*\b"
-                r"|^para(la)?( la (musica|cancion))?$"), "pause"),
+                r"|^para(la)?( la (musica|cancion))?$"
+                r"|(?<![a-z0-9])(暂停(一下|播放|音乐)?|别放了)(?![a-z0-9])"),
+     "pause"),
     (re.compile(r"^(dale )?play$|\breanuda\w*\b|^segui$"
-                r"|\bcontinua la (musica|cancion)\b"), "play"),
+                r"|\bcontinua la (musica|cancion)\b"
+                r"|^继续播放$|^播放$|^放歌$|^开始播放$|^继续$"),
+     "play"),
     (re.compile(r"\bsiguiente\b|\bsaltea\w*\b|\bproxima\b"
                 r"|^(pasala|salta(la)?|otra)( cancion| tema)?$"
                 r"|^(pasa|cambia)( de)? ?(tema|cancion|musica)$"
-                r"|^(el|la) que sigue$"), "next"),
-    (re.compile(r"\banterior\b|\bprevia\b|^volve una$"), "previous"),
+                r"|^(el|la) que sigue$"
+                r"|^下一首(歌|曲)?$|^换歌$|^换一首$|^下一曲$"),
+     "next"),
+    (re.compile(r"\banterior\b|\bprevia\b|^volve una$"
+                r"|^上一首(歌|曲)?$|^上一曲$|^回去一首$"),
+     "previous"),
     (re.compile(r"sub\w+ (el )?volumen|volumen (mas )?arriba"
-                r"|^(mas fuerte|subile|mas volumen|a todo volumen)$"),
+                r"|^(mas fuerte|subile|mas volumen|a todo volumen)$"
+                r"|大声(一点|点)|声音大(一点|点)?|音量(调|加)?(大|高)"),
      "volume_up"),
     (re.compile(r"baj\w+ (el )?volumen|volumen (mas )?abajo"
-                r"|^(mas bajo|bajale|menos volumen|mas despacio)$"),
+                r"|^(mas bajo|bajale|menos volumen|mas despacio)$"
+                r"|小声(一点|点)|声音小(一点|点)?|音量(调|减)?(小|低)"),
      "volume_down"),
 ]
 # Estas van al cerebro (necesitan tools): "poné tal tema", "cambiá de
@@ -122,10 +139,12 @@ MUSICA_CEREBRO_RE = re.compile(
     r"^(pone|poneme|cambia|cambiame|reproduci)"
     r"|^(podes|puedes|podrias|me podes|me puedes)\b.{0,12}"
     r"\b(poner|cambiar|reproducir)\b"
-    r"|\bplaylist\b|\blista de\b")
+    r"|\bplaylist\b|\blista de\b"
+    r"|^(放首|放个|来首|来个|换首|播放)\S|歌单|播放列表")
 
 _PEDIR_PLAYLIST_RE = re.compile(
-    r"^(\w+\s+)?(pone|poneme|pon|reproduci)\b|\bplaylist\b|\blista de\b")
+    r"^(\w+\s+)?(pone|poneme|pon|reproduci)\b|\bplaylist\b|\blista de\b"
+    r"|^(放|来)(首|个)?|歌单|播放列表")
 
 
 def _playlist_pedida(texto: str) -> str | None:
@@ -149,9 +168,30 @@ ENTER_CHAT_RE = EXIT_CHAT_RE = PRIVACY_RE = None
 ENTER_REDACTOR_RE = EXIT_REDACTOR_RE = ENTER_COACH_RE = RESET_RE = None
 
 
+_CJK_RE = re.compile(r"[㐀-䶿一-鿿]")
+
+
+def _n_palabras(text: str) -> int:
+    """Palabras habladas para los gates de largo. En CJK una frase entera
+    es UNA "palabra" para split() y los límites no filtran nada: cada dos
+    caracteres CJK cuentan como una palabra."""
+    cjk = len(_CJK_RE.findall(text))
+    resto = len(_CJK_RE.sub(" ", text).split())
+    return resto + (cjk + 1) // 2
+
+
 def _frases_a_regex(frases: list[str]) -> re.Pattern:
-    partes = [r"\b" + re.escape(sin_tildes(f)).replace(r"\ ", r"\s+") + r"\b"
-              for f in frases if f.strip()]
+    partes = []
+    for f in frases:
+        if not f.strip():
+            continue
+        pat = re.escape(sin_tildes(f)).replace(r"\ ", r"\s+")
+        # \b no ancla sobre CJK (no son \w): el lookaround alnum sirve
+        # para latín y para CJK sin romper el matching de siempre.
+        if _CJK_RE.search(f):
+            partes.append(r"(?<![a-z0-9])" + pat + r"(?![a-z0-9])")
+        else:
+            partes.append(r"\b" + pat + r"\b")
     return re.compile("|".join(partes) or r"(?!x)x")
 
 
@@ -189,7 +229,7 @@ def load_config(path="config.yaml") -> dict:
             if ov.get("briefing"):
                 cfg.setdefault("briefing", {}).update(ov["briefing"])
             # "hud_lang" es el nombre viejo (cuando solo movía la interfaz)
-            if ov.get("lang", ov.get("hud_lang")) in ("es", "en"):
+            if ov.get("lang", ov.get("hud_lang")) in ("es", "en", "zh"):
                 cfg["lang"] = ov.get("lang", ov.get("hud_lang"))
     except Exception:
         log.exception("comandos.yaml ilegible, sigo con defaults")
@@ -240,7 +280,7 @@ def guardar_comandos(cfg: dict, payload: dict) -> str:
                           "saltar_feriados": bool(b.get("saltar_feriados"))}
         # la skill relee cfg["briefing"] en cada vuelta: aplica sin reiniciar
         cfg.setdefault("briefing", {}).update(ov["briefing"])
-    if payload.get("lang") in ("es", "en"):
+    if payload.get("lang") in ("es", "en", "zh"):
         ov["lang"] = payload["lang"]
         cfg["lang"] = payload["lang"]
     # merge sobre lo ya guardado: un payload parcial no puede pisar los
@@ -257,8 +297,9 @@ def guardar_comandos(cfg: dict, payload: dict) -> str:
         yaml.safe_dump(previos, f, allow_unicode=True, sort_keys=False)
     aplicar_comandos(cfg)
     log.info("comandos actualizados desde el HUD: %s", list(ov))
-    return ("Saved and applied." if cfg.get("lang") == "en"
-            else "Guardado y aplicado.")
+    return {"en": "Saved and applied.",
+            "zh": "已保存并应用。"}.get(
+                cfg.get("lang"), "Guardado y aplicado.")
 
 
 aplicar_comandos({})  # defaults al importar; load_config re-aplica overrides
@@ -525,9 +566,9 @@ async def main():
                 # webview → threadsafe.
                 loop.call_soon_threadsafe(
                     oido.queue.put_nowait, ("reload_skills", None))
-                r += (f" I'm called {nombre} now."
-                      if cfg.get("lang") == "en"
-                      else f" Ahora me llamo {nombre}.")
+                r += {"en": f" I'm called {nombre} now.",
+                      "zh": f" 我现在叫{nombre}。"}.get(
+                          cfg.get("lang"), f" Ahora me llamo {nombre}.")
             return r
 
         def _skills_data():
@@ -556,39 +597,55 @@ async def main():
     # Estados granulares en el HUD: "Leyendo Teams…" en vez de "pensando…"
     # a secas. registry avisa al ARRANCAR cada tool, con cualquier driver.
     _ACTIVIDAD = [
-        ("teams", "Leyendo Teams…", "Reading Teams…"),
-        ("whatsapp", "Escribiendo WhatsApp…", "Writing a WhatsApp…"),
-        ("play_music", "Poniendo música…", "Putting music on…"),
-        ("web_answer", "Buscando en internet…", "Searching the web…"),
-        ("browser", "Usando el navegador…", "Using the browser…"),
-        ("screenshot", "Mirando la pantalla…", "Looking at the screen…"),
-        ("cerebro_", "Buscando en el vault…", "Searching the vault…"),
-        ("homelab", "Consultando el homelab…", "Checking the homelab…"),
-        ("code_", "Leyendo código…", "Reading code…"),
-        ("project", "Revisando el proyecto…", "Reviewing the project…"),
-        ("open_app", "Abriendo la aplicación…", "Opening the app…"),
-        ("close_window", "Cerrando la ventana…", "Closing the window…"),
-        ("timer", "Con los timers…", "On the timers…"),
-        ("alarm", "Programando la alarma…", "Setting the alarm…"),
-        ("weather", "Consultando el clima…", "Checking the weather…"),
-        ("get_time", "Mirando la hora…", "Checking the time…"),
-        ("remember", "Anotando…", "Writing it down…"),
-        ("forget", "Borrando el dato…", "Deleting that…"),
-        ("recall", "Haciendo memoria…", "Recalling…"),
-        ("redactor", "Con el dictado…", "Taking dictation…"),
+        ("teams", "Leyendo Teams…", "Reading Teams…", "读取 Teams…"),
+        ("whatsapp", "Escribiendo WhatsApp…", "Writing a WhatsApp…",
+         "正在写 WhatsApp…"),
+        ("play_music", "Poniendo música…", "Putting music on…", "放音乐…"),
+        ("web_answer", "Buscando en internet…", "Searching the web…",
+         "上网搜索…"),
+        ("browser", "Usando el navegador…", "Using the browser…",
+         "使用浏览器…"),
+        ("screenshot", "Mirando la pantalla…", "Looking at the screen…",
+         "查看屏幕…"),
+        ("cerebro_", "Buscando en el vault…", "Searching the vault…",
+         "搜索笔记库…"),
+        ("homelab", "Consultando el homelab…", "Checking the homelab…",
+         "检查 homelab…"),
+        ("code_", "Leyendo código…", "Reading code…", "读代码…"),
+        ("project", "Revisando el proyecto…", "Reviewing the project…",
+         "查看项目…"),
+        ("open_app", "Abriendo la aplicación…", "Opening the app…",
+         "打开应用…"),
+        ("close_window", "Cerrando la ventana…", "Closing the window…",
+         "关闭窗口…"),
+        ("timer", "Con los timers…", "On the timers…", "处理定时器…"),
+        ("alarm", "Programando la alarma…", "Setting the alarm…",
+         "设置闹钟…"),
+        ("weather", "Consultando el clima…", "Checking the weather…",
+         "查天气…"),
+        ("get_time", "Mirando la hora…", "Checking the time…", "看时间…"),
+        ("remember", "Anotando…", "Writing it down…", "记下来…"),
+        ("forget", "Borrando el dato…", "Deleting that…", "删除这条…"),
+        ("recall", "Haciendo memoria…", "Recalling…", "回忆中…"),
+        ("redactor", "Con el dictado…", "Taking dictation…", "听写中…"),
         ("send_to_claude", "Delegando a Claude Code…",
-         "Delegating to Claude Code…"),
-        ("media_key", "Controlando la música…", "Controlling the music…"),
-        ("harvis_update", "Actualizándome…", "Updating myself…"),
+         "Delegating to Claude Code…", "交给 Claude Code…"),
+        ("media_key", "Controlando la música…", "Controlling the music…",
+         "控制音乐…"),
+        ("harvis_update", "Actualizándome…", "Updating myself…",
+         "自我更新中…"),
     ]
 
     def _mostrar_actividad(nombre):
-        en = cfg.get("lang") == "en"
-        for pref, texto_es, texto_en in _ACTIVIDAD:
-            if pref in nombre:
-                hud.actividad(texto_en if en else texto_es)
+        idx = {"en": 2, "zh": 3}.get(cfg.get("lang"), 1)
+        for fila in _ACTIVIDAD:
+            if fila[0] in nombre:
+                hud.actividad(fila[idx])
                 return
-        hud.actividad(f"Usando {nombre.replace('_', ' ')}…")
+        hud.actividad({"en": f"Using {nombre.replace('_', ' ')}…",
+                       "zh": f"使用 {nombre.replace('_', ' ')}…"}.get(
+                           cfg.get("lang"),
+                           f"Usando {nombre.replace('_', ' ')}…"))
 
     import registry as _registry
     _registry.ON_TOOL = _mostrar_actividad
@@ -993,11 +1050,13 @@ async def main():
                                          margen=3.5 if music_mode else 0.0)):
                     log.info("wake por huella (whisper no entendió)")
                     beep_wake()
-                    print("🔊 ¿Señor?", flush=True)
+                    preg = {"en": "Yes?", "zh": "先生？"}.get(
+                        cfg.get("lang"), "¿Señor?")
+                    print(f"🔊 {preg}", flush=True)
                     hud.set_state("armed")
                     duck(True, followup + 5)
                     awaiting_command_until = time.monotonic() + followup
-                    await boca.say("¿Señor?")
+                    await boca.say(preg)
                 continue
             if log_all_speech:
                 log.debug("oído: %r", text)
@@ -1006,7 +1065,7 @@ async def main():
         # seguro es para HARVIS aunque Whisper haya masticado el resto
         # ("ahora exponemos privacidad"). El gate de largo evita que una
         # charla ajena sobre privacidad apague el mic.
-        if (not typed and len(text.split()) <= 5
+        if (not typed and _n_palabras(text) <= 5
                 and PRIVACY_RE.search(sin_tildes(text))):
             privacy = True
             chat_mode = coach_mode = music_mode = False
@@ -1022,7 +1081,7 @@ async def main():
         # gratis. "listo" cierra y el texto queda para redactor_paste.
         if redactor_mode and not typed:
             if EXIT_REDACTOR_RE.search(sin_tildes(text)) \
-                    and len(text.split()) <= 4:
+                    and _n_palabras(text) <= 4:
                 redactor_mode = False
                 n = len(redactor_buffer)
                 hud.set_state("idle")
@@ -1049,7 +1108,7 @@ async def main():
                       # dictado con la música ya baja (ducking)
             elif match_wake(text, cfg) is not None:
                 pass          # "Harvis..." explícito: sigue el flujo normal
-            elif len(text.split()) > 8:
+            elif _n_palabras(text) > 8:
                 continue      # frase larga = letra de canción
             elif EXIT_CHAT_RE.search(st_m):
                 music_mode = False
@@ -1121,9 +1180,11 @@ async def main():
             # aunque el VAD la cierre con la ventana ya vencida.
             command = text.strip()
             awaiting_command_until = 0.0
-            # eco del propio "¿Señor?" (el mic queda abierto mientras lo
-            # dice): se ignora y la ventana sigue abierta.
-            if sin_tildes(command).strip(".!?¿¡, ") in ("senor", "si senor"):
+            # eco del propio "¿Señor?"/"先生？" (el mic queda abierto
+            # mientras lo dice): se ignora y la ventana sigue abierta.
+            eco = sin_tildes(command).strip(".!?¿¡, 。！？、…")
+            if eco in ("senor", "si senor", "先生", "在", "在的", "嗯",
+                       "你说", "请说"):
                 awaiting_command_until = time.monotonic() + followup
                 continue
             if EXIT_CHAT_RE.search(sin_tildes(command)):
@@ -1160,7 +1221,7 @@ async def main():
                     log.info("wake ambiguo ignorado (sin huella): %r",
                              text[:60])
                     continue
-            if command and len(command.split()) <= 4 and all(
+            if command and _n_palabras(command) <= 4 and all(
                     match_wake(t, cfg) is not None for t in command.split()):
                 # "Harvis Harvis Harvis" (o Javier×3, dictado sucio): no es
                 # un comando, es la LLAMADA repetida → "¿Señor?" + ducking.
@@ -1171,12 +1232,12 @@ async def main():
                 # privacidad. Charla queda afuera a propósito: "hablemos"
                 # es demasiado común en una conversación ajena.
                 st = sin_tildes(text)
-                if (len(text.split()) <= 6
+                if (_n_palabras(text) <= 6
                         and (ENTER_COACH_RE.search(st)
                              or ENTER_REDACTOR_RE.search(st)
                              or RESET_RE.search(st))):
                     command = text.strip()
-                elif huella is not None and len(text.split()) <= 6 \
+                elif huella is not None and _n_palabras(text) <= 6 \
                         and huella.match(audio):
                     # El TEXTO no trajo el wake word pero el SONIDO del
                     # arranque es la voz del usuario diciendo "Harvis"
@@ -1252,11 +1313,13 @@ async def main():
             # MIC ABIERTO mientras dice "¿Señor?": el usuario suele encadenar
             # "Harvis... poné X" y el comando caía justo en el mute. El eco
             # del propio "¿Señor?" se filtra en la ventana.
-            print("🔊 ¿Señor?", flush=True)
+            preg = {"en": "Yes?", "zh": "先生？"}.get(
+                cfg.get("lang"), "¿Señor?")
+            print(f"🔊 {preg}", flush=True)
             hud.set_state("armed")
             duck(True, followup + 5)   # música al 25% mientras escucho
             awaiting_command_until = time.monotonic() + followup
-            await boca.say("¿Señor?")
+            await boca.say(preg)
             continue
 
         hud.heard(("📱 " if por_tg else "") + command)

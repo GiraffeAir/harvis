@@ -57,6 +57,10 @@ def sufijo_idioma(cfg: dict) -> str:
                 "the command or the tool results come in. Tool results may "
                 "arrive in Spanish (dates, weather, statuses): translate "
                 "them before speaking.")
+    if cfg.get("lang") == "zh":
+        return ("\n关键 — 语言：应用设为中文。你的每一条回复都必须是中文，"
+                "无论命令用什么语言说、工具返回什么语言。工具结果可能"
+                "是西语/英语（日期、天气、状态）：开口前先翻成中文。")
     return ("\nCRÍTICO — IDIOMA: la app está en ESPAÑOL. Todas tus "
             "respuestas van en español, sin importar en qué idioma llegue "
             "el comando o lo que devuelvan las tools.")
