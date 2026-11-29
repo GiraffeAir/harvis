@@ -68,6 +68,10 @@ stt:
   # false = ante un fallo se descarta la frase.
   cloud_fallback: true
   cloud_region: ap-guangzhou        # solo Tencent
+  # Descarga de modelos whisper (solo la 1ª vez): si huggingface.co está
+  # interceptado por la red (error X-Repo-Commit / proxy), se reintenta
+  # automáticamente vía este mirror. Cambiar solo si hace falta.
+  hf_endpoint: https://hf-mirror.com
   model: large-v3
   # Sin setear, transcribe en el idioma de la app (selector del HUD).
   # Para pisarlo: un idioma fijo (es, en, pt…) o "auto" (detección por

@@ -31,6 +31,16 @@ log = logging.getLogger("kloom.stt")
 SAMPLE_RATE = 16000
 
 
+def _es_error_descarga(e: Exception) -> bool:
+    """¿El fallo al crear WhisperModel viene de la red/HF (no de CUDA)?"""
+    s = str(e).lower()
+    return any(k in s for k in (
+        "x-repo-commit", "huggingface", "hf_endpoint", "connection",
+        "timed out", "timeout", "proxy", "ssl", "certificate",
+        "localentrynotfound", "filenotfounderror", "bad gateway",
+        "502", "503", "resolve"))
+
+
 class Stt:
     def __init__(self, cfg: dict):
         scfg = cfg.get("stt") or {}
@@ -99,18 +109,37 @@ class Stt:
             return
         from faster_whisper import WhisperModel
         model = self._scfg.get("model", "large-v3")
+
+        def _crear(m, device, ct):
+            # Descarga del modelo desde Hugging Face Hub la primera vez.
+            # Si la red intercepta huggingface.co (falta X-Repo-Commit,
+            # típico detrás de proxy/GFW), se reintenta vía hf-mirror.com.
+            try:
+                return WhisperModel(m, device=device, compute_type=ct)
+            except Exception as e1:
+                if not _es_error_descarga(e1):
+                    raise
+                ep = (self._scfg.get("hf_endpoint")
+                      or "https://hf-mirror.com")
+                log.warning("descarga HF falló (%s) — reintentando vía %s",
+                            e1, ep)
+                os.environ["HF_ENDPOINT"] = ep
+                try:
+                    import huggingface_hub.constants as _hfc
+                    _hfc.ENDPOINT = ep
+                except Exception:
+                    pass
+                return WhisperModel(m, device=device, compute_type=ct)
+
         if self._scfg.get("device", "cuda") == "cuda":
             try:
-                self._whisper = WhisperModel(model, device="cuda",
-                                             compute_type="int8_float16")
+                self._whisper = _crear(model, "cuda", "int8_float16")
                 log.info("whisper %s en CUDA", model)
             except Exception as e:
                 log.warning("CUDA falló (%s) — cayendo a medium/CPU", e)
-                self._whisper = WhisperModel("medium", device="cpu",
-                                             compute_type="int8")
+                self._whisper = _crear("medium", "cpu", "int8")
         else:
-            self._whisper = WhisperModel(model, device="cpu",
-                                         compute_type="int8")
+            self._whisper = _crear(model, "cpu", "int8")
 
     def _idioma(self) -> str | None:
         if self.language == "auto":

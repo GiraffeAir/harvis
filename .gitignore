@@ -21,3 +21,10 @@ estrella.json
 
 # credencial propia de HARVIS (CLAUDE_CONFIG_DIR)
 .claude-harvis/
+
+# build artifacts
+build/
+dist/
+installer_out/
+build_tools/
+harvis.spec.bak
