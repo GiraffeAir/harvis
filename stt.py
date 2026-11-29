@@ -38,15 +38,30 @@ def _es_error_descarga(e: Exception) -> bool:
         "x-repo-commit", "huggingface", "hf_endpoint", "connection",
         "timed out", "timeout", "proxy", "ssl", "certificate",
         "localentrynotfound", "filenotfounderror", "bad gateway",
-        "502", "503", "resolve"))
+        "502", "503", "resolve", "incomplete"))
 
 
 def _modelo_en_cache(model: str) -> bool:
-    """¿Los archivos del modelo ya están en el caché de HF?"""
+    """¿Los archivos del modelo ya están COMPLETOS en el caché de HF?
+
+    Un snapshot incompleto (descarga interrumpida deja un stub de pocos
+    KB) NO cuenta: si se aceptara, warm_up intentaría completar la
+    descarga en el arranque y el usuario vería la ventana de consola
+    colgada. Se exige model.bin de tamaño real (>10 MB).
+    """
     try:
         from huggingface_hub import constants as _hfc
         repo = "models--Systran--faster-whisper-" + model
-        return os.path.isdir(os.path.join(_hfc.HF_HUB_CACHE, repo))
+        snap = os.path.join(_hfc.HF_HUB_CACHE, repo, "snapshots")
+        for _root, _dirs, files in os.walk(snap):
+            for f in files:
+                if f.startswith("model."):
+                    try:
+                        if os.path.getsize(os.path.join(_root, f)) > 10_000_000:
+                            return True
+                    except OSError:
+                        pass
+        return False
     except Exception:
         return False
 
