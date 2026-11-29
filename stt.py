@@ -125,7 +125,9 @@ class Stt:
                 self.engine = "whisper"
         if self._cloud is None:
             self.engine = "whisper"
-            self._load_whisper()
+            # NO cargar aquí: la descarga del modelo es diferida (ver
+            # warm_up / _transcribe_whisper). Un arranque sin red o con
+            # huggingface.co interceptado no puede colgar la app.
 
     def _load_whisper(self) -> None:
         """Carga perezosa de faster-whisper: solo cuando se necesita (el
@@ -139,6 +141,8 @@ class Stt:
             # Descarga del modelo desde Hugging Face Hub la primera vez.
             # Si la red intercepta huggingface.co (falta X-Repo-Commit,
             # típico detrás de proxy/GFW), se reintenta vía hf-mirror.com.
+            os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "15")
+            os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "30")
             try:
                 return WhisperModel(m, device=device, compute_type=ct)
             except Exception as e1:
