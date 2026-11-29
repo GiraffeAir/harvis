@@ -513,7 +513,8 @@ async def main():
     except Exception:
         pass
 
-    print("Cargando Whisper large-v3 en GPU...", flush=True)
+    print("Preparando motor de voz (el modelo whisper solo se descarga "
+          "la primera vez)…", flush=True)
     stt = stt_mod.Stt(cfg)
     await asyncio.to_thread(stt.warm_up)
 

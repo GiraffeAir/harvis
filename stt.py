@@ -41,6 +41,16 @@ def _es_error_descarga(e: Exception) -> bool:
         "502", "503", "resolve"))
 
 
+def _modelo_en_cache(model: str) -> bool:
+    """¿Los archivos del modelo ya están en el caché de HF?"""
+    try:
+        from huggingface_hub import constants as _hfc
+        repo = "models--Systran--faster-whisper-" + model
+        return os.path.isdir(os.path.join(_hfc.HF_HUB_CACHE, repo))
+    except Exception:
+        return False
+
+
 class Stt:
     def __init__(self, cfg: dict):
         scfg = cfg.get("stt") or {}
@@ -154,12 +164,22 @@ class Stt:
     def warm_up(self) -> None:
         if self._cloud is not None and self._whisper is None:
             return   # nada que calentar: el primer call trae el token
-        # El primer transcribe tras cargar compila kernels (puede tardar
-        # ~1 min la primerísima vez); hacerlo acá y no cuando el usuario habla.
-        self._load_whisper()
-        segs, _ = self._whisper.transcribe(np.zeros(SAMPLE_RATE, np.float32),
-                                           language=self._idioma(), beam_size=1)
-        list(segs)
+        model = self._scfg.get("model", "large-v3")
+        if (self._whisper is None and not _modelo_en_cache(model)
+                and not _modelo_en_cache("medium")):
+            # Descarga DIFERIDA: el arranque nunca baja 1-3 GB. El modelo
+            # se baja solo en el primer transcribe real (o manualmente).
+            log.info("modelo whisper sin cachear — descarga diferida "
+                     "al primer uso")
+            return
+        try:
+            self._load_whisper()
+            segs, _ = self._whisper.transcribe(
+                np.zeros(SAMPLE_RATE, np.float32),
+                language=self._idioma(), beam_size=1)
+            list(segs)
+        except Exception as e:
+            log.warning("warm-up omitido (%s)", str(e)[:120])
 
     def _post(self, texto: str) -> str:
         """Filtros comunes a todos los motores: alucinaciones, muletillas
@@ -211,7 +231,14 @@ class Stt:
         return self._transcribe_whisper(audio)
 
     def _transcribe_whisper(self, audio) -> str:
-        self._load_whisper()
+        try:
+            self._load_whisper()
+        except Exception as e:
+            # Sin modelo (descarga fallida/offline) HARVIS sigue vivo:
+            # se descarta la frase y se reintenta en la siguiente.
+            log.error("sin modelo whisper (%s) — descarto la frase",
+                      str(e)[:120])
+            return ""
         # Un fallo de Whisper (CUDA OOM cuando la GPU está exigida) NO puede
         # matar a HARVIS: reintento corto y si no, se descarta la frase.
         def _correr():
