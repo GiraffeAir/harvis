@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 # Packages with dynamic imports / data files / bundled DLLs.
 _datas, _binaries, _hidden = [], [], []
-for pkg in ("pyaudiowpatch", "aec_audio_processing"):
+for pkg in ("pyaudiowpatch", "aec_audio_processing", "faster_whisper"):
     try:
         d, b, h = collect_all(pkg)
         _datas += d
